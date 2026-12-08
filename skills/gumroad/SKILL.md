@@ -367,6 +367,10 @@ gumroad admin purchases lookup --stripe-fingerprint fp_abc --limit 25 --json --n
 # creator in the "A sale has been refunded" notification email.
 gumroad admin purchases refund <purchase-id> --email buyer@example.com --reason "Buyer reported being charged twice" --yes --json --non-interactive --no-input
 gumroad admin purchases refund <purchase-id> --email buyer@example.com --amount 5.00 --reason "Partial refund agreed with buyer" --yes --json --non-interactive --no-input
+# A product whose seller approves refunds answers 409 with held_for_seller_approval,
+# refund_request_id and respond_by: nothing is refunded and the seller is asked first.
+# --force does not skip that hold. --override-approval-hold does, and is logged.
+gumroad admin purchases refund <purchase-id> --email buyer@example.com --override-approval-hold --reason "Unauthorized charge" --yes --json --non-interactive --no-input
 # Refund only the Gumroad-collected taxes on a purchase, without touching the price.
 # --business-vat-id records a buyer-supplied VAT ID so later renewals self-account for
 # VAT. --vat-exempt-territory is the equivalent for a buyer in an EU-VAT-exempt territory
