@@ -22,6 +22,7 @@ type refundRequest struct {
 	Force              bool   `json:"force,omitempty"`
 	CancelSubscription bool   `json:"cancel_subscription,omitempty"`
 	Reason             string `json:"reason,omitempty"`
+	OverrideApproval   bool   `json:"override_approval_hold,omitempty"`
 }
 
 type refundResponse struct {
@@ -38,6 +39,7 @@ func newRefundCmd() *cobra.Command {
 		force              bool
 		cancelSubscription bool
 		reason             string
+		overrideApproval   bool
 	)
 
 	cmd := &cobra.Command{
@@ -49,6 +51,11 @@ The buyer email is required as a sanity check against the purchase. Without --am
 the entire purchase is refunded. --force bypasses the refund-policy timeframe and
 fine-print guards (the active-chargeback guard still applies). --cancel-subscription
 cancels the linked subscription after a successful refund.
+
+When the seller asked to approve refunds on the product, the refund is held:
+the server opens a refund request for the seller and refunds nothing until the
+request is escalated or its deadline passes. --force does not skip that hold;
+--override-approval-hold does, and the server logs it.
 
 A reason is required. It is stored on the refund and shown to the creator in the
 "A sale has been refunded" email so they know why Gumroad refunded the sale on
@@ -117,6 +124,9 @@ their behalf.`,
 			if force {
 				msg += " (forcing past refund-policy guards)"
 			}
+			if overrideApproval {
+				msg += " (overriding the seller approval hold)"
+			}
 
 			ok, err := cmdutil.ConfirmAction(opts, msg)
 			if err != nil {
@@ -136,6 +146,7 @@ their behalf.`,
 				Force:              force,
 				CancelSubscription: cancelSubscription,
 				Reason:             strings.TrimSpace(reason),
+				OverrideApproval:   overrideApproval,
 			}
 
 			if opts.DryRun {
@@ -163,6 +174,7 @@ their behalf.`,
 	cmd.Flags().StringVar(&amount, "amount", "", "Partial refund amount in displayed currency (e.g. 5, 5.00); omit for full refund")
 	cmd.Flags().BoolVar(&force, "force", false, "Bypass refund-policy timeframe and fine-print guards")
 	cmd.Flags().BoolVar(&cancelSubscription, "cancel-subscription", false, "Cancel the linked subscription after the refund succeeds")
+	cmd.Flags().BoolVar(&overrideApproval, "override-approval-hold", false, "Refund even though the seller asked to approve refunds on this product")
 	cmd.Flags().StringVar(&reason, "reason", "", "Why the sale is being refunded; shown to the creator in the refund notification email (required)")
 
 	return cmd
@@ -206,6 +218,9 @@ func refundDryRunParams(req refundRequest) url.Values {
 	}
 	if req.Reason != "" {
 		params.Set("reason", req.Reason)
+	}
+	if req.OverrideApproval {
+		params.Set("override_approval_hold", "true")
 	}
 	return params
 }

@@ -382,6 +382,53 @@ func TestRefund_ForwardsForceAndCancelSubscription(t *testing.T) {
 	}
 }
 
+func TestRefund_ForwardsOverrideApprovalHold(t *testing.T) {
+	var bodyKeys map[string]any
+
+	testutil.SetupAdmin(t, adminRefundHandler(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&bodyKeys); err != nil {
+			t.Fatalf("decode body: %v", err)
+		}
+		testutil.JSON(t, w, map[string]any{
+			"message":  "Successfully refunded purchase number 123",
+			"purchase": map[string]any{"id": "123"},
+		})
+	}))
+
+	cmd := testutil.Command(newRefundCmd(), testutil.Yes(true), testutil.Quiet(false))
+	cmd.SetArgs([]string{"123", "--email", "buyer@example.com", "--override-approval-hold", "--reason", "Unauthorized charge"})
+	testutil.CaptureStdout(func() { testutil.MustExecute(t, cmd) })
+
+	if bodyKeys["override_approval_hold"] != true {
+		t.Errorf("expected override_approval_hold=true in body, got %v", bodyKeys)
+	}
+	if _, present := bodyKeys["force"]; present {
+		t.Errorf("override must not imply force, got body keys: %v", bodyKeys)
+	}
+}
+
+func TestRefund_OmitsOverrideApprovalHoldByDefault(t *testing.T) {
+	var bodyKeys map[string]any
+
+	testutil.SetupAdmin(t, adminRefundHandler(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&bodyKeys); err != nil {
+			t.Fatalf("decode body: %v", err)
+		}
+		testutil.JSON(t, w, map[string]any{
+			"message":  "Successfully refunded purchase number 123",
+			"purchase": map[string]any{"id": "123"},
+		})
+	}))
+
+	cmd := testutil.Command(newRefundCmd(), testutil.Yes(true), testutil.Quiet(false))
+	cmd.SetArgs([]string{"123", "--email", "buyer@example.com", "--reason", "Buyer reported being charged twice"})
+	testutil.CaptureStdout(func() { testutil.MustExecute(t, cmd) })
+
+	if _, present := bodyKeys["override_approval_hold"]; present {
+		t.Errorf("override_approval_hold should be omitted when not set, got body keys: %v", bodyKeys)
+	}
+}
+
 func TestRefund_ShowsSubscriptionCancelError(t *testing.T) {
 	testutil.SetupAdmin(t, adminRefundHandler(t, nil, func(w http.ResponseWriter, r *http.Request) {
 		testutil.JSON(t, w, map[string]any{
