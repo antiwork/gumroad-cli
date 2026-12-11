@@ -744,8 +744,8 @@ echo "$LICENSE_KEY" | gumroad licenses rotate --product <id> --json --no-input
 ### offer-codes — Manage discount codes
 
 ```sh
-# List offer codes for a product
-gumroad offer-codes list --product <id> --json --no-input
+# List offer codes for a product (10 per page, newest first; --all or --page-key for more)
+gumroad offer-codes list --product <id> --all --json --no-input
 
 # Create (percent or flat, not both)
 gumroad offer-codes create --product <id> --name SAVE10 --percent-off 10 --json --no-input
