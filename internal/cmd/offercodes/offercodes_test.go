@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -34,6 +35,102 @@ func offerCodeHandler(t *testing.T, amountOff int, percentOff int, universal boo
 }
 
 // --- List ---
+
+func TestList_PageKeyAndHint(t *testing.T) {
+	var query url.Values
+	testutil.Setup(t, func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query()
+		testutil.JSON(t, w, map[string]any{
+			"offer_codes": []map[string]any{
+				{"id": "oc1", "name": "SAVE10", "percent_off": 10},
+			},
+			"next_page_key": "cursor_3",
+		})
+	})
+
+	cmd := testutil.Command(newListCmd(), testutil.Quiet(false))
+	cmd.SetArgs([]string{"--product", "p1", "--page-key", "cursor_2"})
+	out := testutil.CaptureStdout(func() { testutil.MustExecute(t, cmd) })
+
+	if query.Get("page_key") != "cursor_2" {
+		t.Fatalf("page_key = %q, want cursor_2", query.Get("page_key"))
+	}
+	if !strings.Contains(out, "More results available: gumroad offer-codes list --product p1 --page-key cursor_3") {
+		t.Fatalf("missing pagination hint: %q", out)
+	}
+}
+
+func TestList_AllFollowsPageKey(t *testing.T) {
+	var queries []url.Values
+	testutil.Setup(t, func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.Query())
+		switch r.URL.Query().Get("page_key") {
+		case "":
+			testutil.JSON(t, w, map[string]any{
+				"offer_codes": []map[string]any{
+					{"id": "oc1", "name": "SAVE10", "percent_off": 10},
+				},
+				"next_page_key": "cursor_2",
+			})
+		case "cursor_2":
+			testutil.JSON(t, w, map[string]any{
+				"offer_codes": []map[string]any{
+					{"id": "oc2", "name": "FLAT5", "amount_off": 500, "universal": true},
+				},
+			})
+		default:
+			t.Fatalf("unexpected page_key %q", r.URL.Query().Get("page_key"))
+		}
+	})
+
+	cmd := testutil.Command(newListCmd(), testutil.PlainOutput())
+	cmd.SetArgs([]string{"--product", "p1", "--all"})
+	out := testutil.CaptureStdout(func() { testutil.MustExecute(t, cmd) })
+
+	if len(queries) != 2 || queries[1].Get("page_key") != "cursor_2" {
+		t.Fatalf("queries = %v, want a second request with page_key cursor_2", queries)
+	}
+	if !strings.Contains(out, "oc1\tSAVE10") || !strings.Contains(out, "oc2\tFLAT5") {
+		t.Fatalf("paginated output missing rows: %q", out)
+	}
+}
+
+func TestList_AllJSONKeepsRawFields(t *testing.T) {
+	testutil.Setup(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("page_key") {
+		case "":
+			testutil.JSON(t, w, map[string]any{
+				"offer_codes": []map[string]any{
+					{"id": "oc1", "name": "SAVE10", "percent_off": 10, "times_used": 3},
+				},
+				"next_page_key": "cursor_2",
+			})
+		default:
+			testutil.JSON(t, w, map[string]any{
+				"offer_codes": []map[string]any{
+					{"id": "oc2", "name": "FLAT5", "amount_off": 500, "times_used": 0},
+				},
+			})
+		}
+	})
+
+	cmd := testutil.Command(newListCmd(), testutil.JSONOutput())
+	cmd.SetArgs([]string{"--product", "p1", "--all"})
+	out := testutil.CaptureStdout(func() { testutil.MustExecute(t, cmd) })
+
+	var resp struct {
+		OfferCodes []map[string]any `json:"offer_codes"`
+	}
+	if err := json.Unmarshal([]byte(out), &resp); err != nil {
+		t.Fatalf("not valid JSON: %v\n%s", err, out)
+	}
+	if len(resp.OfferCodes) != 2 {
+		t.Fatalf("got %d offer codes, want 2", len(resp.OfferCodes))
+	}
+	if resp.OfferCodes[0]["times_used"] != float64(3) {
+		t.Fatalf("times_used = %v, want the raw API field", resp.OfferCodes[0]["times_used"])
+	}
+}
 
 func TestList_ProductRequired(t *testing.T) {
 	testutil.Setup(t, func(w http.ResponseWriter, r *http.Request) {
