@@ -1040,3 +1040,36 @@ func TestRetryDelay_FallbackBackoffAndCap(t *testing.T) {
 		t.Fatalf("got %s, want %s", got, maxRetryBackoff)
 	}
 }
+
+func TestClient_GetStopsOnTransientStatusThatNamesALongWait(t *testing.T) {
+	for _, status := range []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			attempts := 0
+			srv := setupTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+				attempts++
+				w.Header().Set("Retry-After", "3600")
+				w.WriteHeader(status)
+			})
+			c := newTestClient(srv)
+			c.sleep = func(context.Context, time.Duration) error {
+				t.Fatal("unexpected retry sleep for a wait longer than the cap")
+				return nil
+			}
+
+			_, err := c.Get("/user", nil)
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) {
+				t.Fatalf("expected *APIError, got %T", err)
+			}
+			if apiErr.StatusCode != status {
+				t.Fatalf("got status %d, want %d", apiErr.StatusCode, status)
+			}
+			if apiErr.RetryAfter != time.Hour {
+				t.Fatalf("got RetryAfter %s, want 1h", apiErr.RetryAfter)
+			}
+			if attempts != 1 {
+				t.Fatalf("got %d attempts, want 1", attempts)
+			}
+		})
+	}
+}
