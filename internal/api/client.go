@@ -252,19 +252,19 @@ func (c *Client) doPreparedWithContext(
 		}
 
 		if shouldRetry(method, attempt, resp.StatusCode) {
+			wait, hasWait := ParseRetryAfter(resp.Header.Get("Retry-After"))
+			if hasWait && wait > maxRateLimitWait {
+				err := parseAPIError(resp.StatusCode, data)
+				var apiErr *APIError
+				if errors.As(err, &apiErr) {
+					apiErr.RetryAfter = wait
+				}
+				logResponse(resp.StatusCode, len(data), err, start)
+				return nil, err
+			}
 			delay := retryDelay(attempt, resp.Header.Get("Retry-After"))
 			if resp.StatusCode == http.StatusTooManyRequests {
-				wait, ok := ParseRetryAfter(resp.Header.Get("Retry-After"))
-				if ok && wait > maxRateLimitWait {
-					err := parseAPIError(resp.StatusCode, data)
-					var apiErr *APIError
-					if errors.As(err, &apiErr) {
-						apiErr.RetryAfter = wait
-					}
-					logResponse(resp.StatusCode, len(data), err, start)
-					return nil, err
-				}
-				delay = rateLimitRetryDelay(attempt, wait, ok)
+				delay = rateLimitRetryDelay(attempt, wait, hasWait)
 			}
 			c.debugf("retry method=%s url=%s attempt=%d wait=%s reason=%q", method, logURL, attempt+1, delay, resp.Status)
 			if err := c.snoozeCtx(ctx, delay); err != nil {
