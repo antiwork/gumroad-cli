@@ -167,6 +167,27 @@ func TestSeo_RejectsArticleSaveWhenServerDoesNotReturnTheFlag(t *testing.T) {
 	}
 }
 
+func TestSeo_ReportsPartialSaveOnOlderServers(t *testing.T) {
+	for _, flag := range []string{"--title", "--description"} {
+		t.Run(flag, func(t *testing.T) {
+			testutil.Setup(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPut || r.FormValue("article_structured_data_enabled") != "false" || r.FormValue("seo_"+strings.TrimPrefix(flag, "--")) != "Updated" {
+					t.Errorf("unexpected edit: %s %v", r.Method, r.Form)
+				}
+				page := seoPageJSON("Guide", nil)
+				page["seo_"+strings.TrimPrefix(flag, "--")] = "Updated"
+				testutil.JSON(t, w, map[string]any{"success": true, "page": page})
+			})
+			cmd := testutil.Command(newSeoCmd())
+			cmd.SetArgs([]string{"guide", flag, "Updated", "--article=false"})
+			err := cmd.Execute()
+			if err == nil || !strings.Contains(err.Error(), "saved the search fields") || !strings.Contains(err.Error(), "does not support Article") {
+				t.Fatalf("expected a partial save error, got %v", err)
+			}
+		})
+	}
+}
+
 func TestSeo_ReadsArticleStatus(t *testing.T) {
 	testutil.Setup(t, func(w http.ResponseWriter, r *http.Request) {
 		page := seoPageJSON("Guide", nil)

@@ -90,6 +90,9 @@ func newSeoCmd() *cobra.Command {
 			}
 			// Older servers omit this field; SEO-only edits remain usable until the API ships.
 			if c.Flags().Changed("article") && resp.Page.ArticleStructuredDataEnabled == nil {
+				if params.Has("seo_title") || params.Has("seo_description") {
+					return errors.New("Gumroad saved the search fields, but this API does not support Article structured data yet")
+				}
 				return errors.New("this Gumroad API does not support Article structured data yet")
 			}
 			if opts.UsesJSONOutput() {
