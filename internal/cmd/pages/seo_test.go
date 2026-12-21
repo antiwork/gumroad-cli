@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/antiwork/gumroad-cli/internal/testutil"
+	"github.com/spf13/cobra"
 )
 
 func seoPageJSON(seoTitle, seoDescription any) map[string]any {
@@ -80,6 +81,104 @@ func TestSeo_LeavesAnOmittedFlagOut(t *testing.T) {
 
 	if _, ok := gotForm["seo_description"]; ok {
 		t.Errorf("an omitted flag must not be sent, got %v", gotForm)
+	}
+}
+
+func TestSeo_TogglesArticleStructuredData(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		flag   string
+		want   string
+		status string
+	}{
+		{"enable", "--article", "true", "on"},
+		{"disable", "--article=false", "false", "off"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotForm url.Values
+			testutil.Setup(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPut || r.URL.Path != "/pages/guide" {
+					t.Errorf("got %s %s, want PUT /pages/guide", r.Method, r.URL.Path)
+				}
+				_ = r.ParseForm()
+				gotForm = r.PostForm
+				page := seoPageJSON("Guide", nil)
+				page["article_structured_data_enabled"] = tc.want == "true"
+				testutil.JSON(t, w, map[string]any{"success": true, "page": page})
+			})
+
+			cmd := testutil.Command(newSeoCmd(), testutil.Quiet(false), testutil.NoColor(true))
+			cmd.SetArgs([]string{"guide", tc.flag})
+			out := testutil.CaptureStdout(func() { testutil.MustExecute(t, cmd) })
+
+			if gotForm.Get("article_structured_data_enabled") != tc.want {
+				t.Errorf("got Article setting %q, want %q", gotForm.Get("article_structured_data_enabled"), tc.want)
+			}
+			if _, ok := gotForm["seo_title"]; ok {
+				t.Errorf("Article toggle sent an unrelated title: %v", gotForm)
+			}
+			if !strings.Contains(out, "Article structured data: "+tc.status) {
+				t.Errorf("output missing Article status: %q", out)
+			}
+		})
+	}
+}
+
+func TestSeo_RejectsArticleSettingOnProfile(t *testing.T) {
+	requests := 0
+	testutil.Setup(t, func(w http.ResponseWriter, r *http.Request) { requests++ })
+
+	cmd := testutil.Command(newSeoCmd())
+	cmd.SetArgs([]string{"profile", "--article"})
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "only available for slugged pages") {
+		t.Fatalf("expected a profile restriction, got %v", err)
+	}
+	if requests != 0 {
+		t.Errorf("profile setting made %d requests", requests)
+	}
+}
+
+func TestSeo_RejectsArticleSaveWhenServerDoesNotReturnTheFlag(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		json bool
+	}{
+		{"human", false},
+		{"json", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testutil.Setup(t, func(w http.ResponseWriter, r *http.Request) {
+				testutil.JSON(t, w, map[string]any{"success": true, "page": seoPageJSON("Guide", nil)})
+			})
+
+			var cmd *cobra.Command
+			if tc.json {
+				cmd = testutil.Command(newSeoCmd(), testutil.JSONOutput())
+			} else {
+				cmd = testutil.Command(newSeoCmd())
+			}
+			cmd.SetArgs([]string{"guide", "--article"})
+			err := cmd.Execute()
+			if err == nil || !strings.Contains(err.Error(), "does not support Article structured data yet") {
+				t.Fatalf("expected an unsupported API error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestSeo_ReadsArticleStatus(t *testing.T) {
+	testutil.Setup(t, func(w http.ResponseWriter, r *http.Request) {
+		page := seoPageJSON("Guide", nil)
+		page["article_structured_data_enabled"] = true
+		testutil.JSON(t, w, map[string]any{"success": true, "page": page})
+	})
+
+	cmd := testutil.Command(newSeoCmd(), testutil.Quiet(false))
+	cmd.SetArgs([]string{"guide"})
+	out := testutil.CaptureStdout(func() { testutil.MustExecute(t, cmd) })
+	if !strings.Contains(out, "Article structured data: on") {
+		t.Errorf("output missing Article status: %q", out)
 	}
 }
 
@@ -174,7 +273,9 @@ func TestSeo_MissingScopeGetsReauthHint(t *testing.T) {
 
 func TestSeo_PlainOutputPrintsSlugTitleAndDescription(t *testing.T) {
 	testutil.Setup(t, func(w http.ResponseWriter, r *http.Request) {
-		testutil.JSON(t, w, map[string]any{"success": true, "page": seoPageJSON("About Jane", nil)})
+		page := seoPageJSON("About Jane", nil)
+		page["article_structured_data_enabled"] = true
+		testutil.JSON(t, w, map[string]any{"success": true, "page": page})
 	})
 
 	cmd := testutil.Command(newSeoCmd(), testutil.PlainOutput())
