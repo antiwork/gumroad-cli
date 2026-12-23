@@ -46,7 +46,7 @@ func newSeoCmd() *cobra.Command {
 			opts := cmdutil.OptionsFrom(c)
 			slug := args[0]
 			if slug == profileSlug && c.Flags().Changed("article") {
-				return errors.New("--article is only available for slugged pages")
+				return cmdutil.InvalidInputErrorf("--article is only available for slugged pages")
 			}
 
 			params := url.Values{}
